@@ -1,6 +1,7 @@
 """工厂分拣项目的演示、验收和诊断入口。"""
 
 import argparse
+import sys
 
 
 def positive_int(value):
@@ -25,6 +26,13 @@ def main():
     commands.add_parser("diagnose", help="诊断静态分拣策略")
     commands.add_parser("reachability", help="检查静态任务的候选位置可达性")
     commands.add_parser("check-env", help="检查仿真依赖和离屏渲染")
+
+    tri = commands.add_parser("tri", help="三臂分拣线")
+    tri.add_argument("--episodes", type=positive_int, default=1)
+    tri.add_argument("--belt-speed", type=float, default=0.03)
+    tri.add_argument("--camera-size", type=int, default=240)
+    commands.add_parser("tri-ui", help="打开三臂分拣线图形界面")
+    commands.add_parser("tri-cameras", help="渲染三路工位相机画面")
     args = parser.parse_args()
 
     if args.command == "demo":
@@ -48,6 +56,28 @@ def main():
         from scripts.diagnostics import reachability
 
         reachability()
+    elif args.command == "tri":
+        from scripts import test_tri_line
+
+        argv = ["prog", "--episodes", str(args.episodes),
+                "--belt-speed", str(args.belt_speed)]
+        old = sys.argv
+        sys.argv = argv
+        try:
+            return test_tri_line.main()
+        finally:
+            sys.argv = old
+    elif args.command == "tri-ui":
+        from ui import main as ui_main
+
+        sys.argv = ["ui.py"]
+        ui_main()
+        return 0
+    elif args.command == "tri-cameras":
+        from scripts.render_cameras import main as render_main
+
+        render_main()
+        return 0
     else:
         from scripts.diagnostics import check_env
 

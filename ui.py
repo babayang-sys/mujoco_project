@@ -27,7 +27,7 @@ CAMERAS = ("cam0", "cam1", "cam2")
 RESULTS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "results")
 
 
-def build_env(belt_speed=0.03, camera_size=240):
+def build_env(belt_speed=0.03, camera_size=200):
     return TriLinePickPlace(
         belt_speed=belt_speed,
         control_freq=20,
@@ -44,7 +44,7 @@ class TriLineApp:
 
     TICK_MS = 140
 
-    def __init__(self, env, arms):
+    def __init__(self, env, arms, camera_size=200):
         import tkinter as tk
         from PIL import Image, ImageTk
 
@@ -53,6 +53,7 @@ class TriLineApp:
         self.ImageTk = ImageTk
         self.env = env
         self.arms = arms
+        self.camera_size = camera_size
         self.lock = threading.Lock()
         self.running = True
         self.paused = False
@@ -61,17 +62,21 @@ class TriLineApp:
 
         root = tk.Tk()
         root.title("三臂分拣线 - 传送带 / 三臂 / 三盒")
+        root.geometry(f"{int(3.6 * camera_size + 240)}x{int(camera_size + 340)}")
         self.root = root
 
         canvas = tk.Frame(root)
         canvas.pack(padx=8, pady=8)
 
-        # 三路相机
+        # 三路相机 (先用占位图占位, 保证窗口尺寸稳定)
+        blank = Image.new("RGB", (camera_size, camera_size), (32, 32, 32))
         self.video_labels = {}
         for i, cam in enumerate(CAMERAS):
             frame = tk.LabelFrame(canvas, text=f"{self.arms[i].name}  ·  {cam}")
             frame.grid(row=0, column=i, padx=6, pady=6)
-            label = tk.Label(frame, width=240, height=240, bg="#202020")
+            photo = ImageTk.PhotoImage(blank)
+            self._photos[cam] = photo
+            label = tk.Label(frame, image=photo, bd=0, bg="#202020")
             label.pack()
             self.video_labels[cam] = label
 
@@ -207,9 +212,11 @@ def main():
     parser = argparse.ArgumentParser(description="三臂分拣线界面")
     parser.add_argument("--headless", action="store_true", help="无窗口跑一次验收")
     parser.add_argument("--episodes", type=int, default=1)
+    parser.add_argument("--camera-size", type=int, default=200)
+    parser.add_argument("--auto", action="store_true", help="启动后自动执行一次三臂任务")
     args = parser.parse_args()
 
-    env = build_env()
+    env = build_env(camera_size=args.camera_size)
     env.reset()
     arms = [CerealArm(env, 0), MilkArm(env, 1), CanArm(env, 2)]
 
@@ -220,7 +227,9 @@ def main():
         env.close()
         return
 
-    app = TriLineApp(env, arms)
+    app = TriLineApp(env, arms, camera_size=args.camera_size)
+    if args.auto:
+        app.root.after(2500, app.run_all)
     app.root.mainloop()
 
 

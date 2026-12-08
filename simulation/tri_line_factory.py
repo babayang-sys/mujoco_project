@@ -1,4 +1,4 @@
-# -*- coding: utf-8 -*-
+﻿# -*- coding: utf-8 -*-
 """三臂并排分拣线环境 TriLinePickPlace。
 
 场景 (envs/xmls/tri_line_arena.xml):
@@ -47,9 +47,9 @@ ITEM_SPECS = (
     dict(name="cereal", kind="box", size=(0.045, 0.030, 0.060),
          texture="Cereal", rgba=(0.78, 0.62, 0.35, 1.0), init_y=-1.10),
     dict(name="milk", kind="box", size=(0.030, 0.030, 0.045),
-         texture="PlasterWhite", rgba=(0.92, 0.92, 0.90, 1.0), init_y=-0.25),
+         texture="PlasterWhite", rgba=(0.92, 0.92, 0.90, 1.0), init_y=-0.45),
     dict(name="can", kind="cyl", size=(0.030, 0.040),
-         texture="Can", rgba=(0.72, 0.12, 0.10, 1.0), init_y=0.60),
+         texture="Can", rgba=(0.72, 0.12, 0.10, 1.0), init_y=0.10),
 )
 
 

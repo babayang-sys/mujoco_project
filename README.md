@@ -39,6 +39,45 @@
 
 下一阶段将搭建多机械臂工位，增加多类别混合上料、物体识别和分类投放，再接入 PID 与 MPC 开展对照实验。
 
+## 三臂并排分拣线
+
+`envs/xmls/tri_line_arena.xml` + `simulation/tri_line_factory.py` 实现了三臂并排工位：
+
+| 元素 | 位置 | 说明 |
+|---|---|---|
+| 传送带 | 带中心 x=-0.195，带面顶 z=0.86，长 y∈[-1.60, 1.60] | 沿 +y 流向，只做位置驱动，不建真滚动体 |
+| 三台 Panda | 基座 (x=-0.55, y=-0.90 / 0.00 / +0.90) | 面朝 +x，动作 21 维（每臂 7 维 OSC_POSE） |
+| 三个盒子 | (x=+0.16, y=-0.90 / 0.00 / +0.90)，内底顶面 z=0.78 | 与机械臂 1 对 1 绑定 |
+| 三样物品 | cereal 盒 / milk 盒 / can 圆柱 | 1 对 1 绑定到 arm0/arm1/arm2 |
+
+任务判定：物品中心进入对应盒子内区（xy 半径 0.095 m、z∈[0.765, 0.98]）且不在夹爪接触中，即记该物品归位；三件都归位为整场成功。物品掉出带面或越过带尾视为漏抓，冻结后延迟补料。
+
+### 机械臂控制层
+
+```
+controllers/arm_base.py     ArmInterface（接口）+ ArmBase（父类）
+controllers/arm_tasks.py    CerealArm / MilkArm / CanArm（三个子类）
+```
+
+- `ArmInterface` 规定统一能力：`move_to()`、`follow(起点, 经过点, 终点)`、`grasp()`、`release()`、`camera_frame()`、`state()`、`run_task()`。
+- `ArmBase` 实现三台臂完全相同的部分：21 维动作切片（第 i 台占 `[7i, 7i+7)`）、把世界坐标目标点换算成 OSC_POSE 归一化输入、闭环移动、三点线性插值、夹爪开合、取相机图像（自动上下翻正）。
+- 三个子类只改“执行任务不一样”的部分：负责的物品、对应盒子、`GRASP_OFFSET_Z` / `LIFT_HEIGHT` / `DROP_HEIGHT` 等抓放参数。
+- 传送带在动时，抓取段传入的是可调用目标点（`tracking_grasp_pose()`），每一步重新取物品当前位置，因此能追到移动中的物品。
+
+### 运行
+
+```bash
+python run.py tri                 # 三臂各抓一次并验收，打印 PASS/FAIL
+python run.py tri --episodes 2    # 多回合
+python run.py tri-ui              # 打开图形界面（三路相机 + 按钮控制）
+python ui.py --auto               # 界面启动后自动跑一次三臂任务，可直接看结果
+python run.py tri-cameras         # 渲染 cam0/cam1/cam2/top 到 results/view_all.png
+python ui.py --headless           # 不开窗口跑一遍三臂任务
+python scripts/debug_tri_task.py cereal --full   # 单臂过程诊断
+```
+
+界面用法：每台机械臂一个「抓取并放置」按钮；「三臂全自动」依次跑完三台；「暂停/继续传送带」冻结带面；底部状态栏显示三件物品是否归位、漏抓与补料计数。
+
 ## 项目架构
 
 当前控制流程由场景、仿真、机械臂接口和策略组成。每个控制步中，策略读取观测并生成目标；机械臂接口转换指令；仿真执行动作并返回下一帧观测。
