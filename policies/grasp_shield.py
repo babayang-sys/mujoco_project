@@ -24,10 +24,11 @@ class GraspShield:
     """
 
     def __init__(self, lift_z: float = 0.25, retry_after: int = 12,
-                 dz_tol: float = 0.025):
+                 z_high: float = 0.045, z_low: float = -0.02):
         self.lift_z = float(lift_z)
         self.retry_after = int(retry_after)
-        self.dz_tol = float(dz_tol)
+        self.z_high = float(z_high)
+        self.z_low = float(z_low)
         self.closed_steps = 0
         self.retries = 0
 
@@ -45,12 +46,13 @@ class GraspShield:
             act[6] = 1.0
             return act
 
-        # state[11] = 物品 z − 末端 z，为负说明末端还在物品中心上方
-        dz = float(state[11])
+        # state[11] = 物品 z − 末端 z。专家是在物品中心上方 1~3 cm 处闭合
+        # （夹盒子上缘/can 身），所以合理区间是"略高一点"，太高或太低都不行。
+        rel_z = float(state[11])
         if self.closed_steps == 0:
             if act[6] > 0.5:
-                if dz < -self.dz_tol:
-                    # 位置还没到就闭合，指端只夹到物品上沿，抬起来必滑
+                if rel_z > self.z_high or rel_z < self.z_low:
+                    # 悬在半空或压得太深，先别闭合，继续靠近
                     act[6] = -1.0
                 else:
                     self.closed_steps = 1
