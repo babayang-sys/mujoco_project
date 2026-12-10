@@ -78,6 +78,61 @@ python scripts/debug_tri_task.py cereal --full   # 单臂过程诊断
 
 界面用法：每台机械臂一个「抓取并放置」按钮；「三臂全自动」依次跑完三台；「暂停/继续传送带」冻结带面；底部状态栏显示三件物品是否归位、漏抓与补料计数。
 
+## 物体识别：单 top 相机 + 模板匹配
+
+只保留一台俯视相机 `top`（`pos="-0.10 0 2.90"`，`fovy=64`，1024×1024 时 2.49 mm/px，带面半视场约 1.27 m），三类物品都用模板匹配定位。
+
+```
+perception/top_view.py         TopView：渲染、像素↔世界坐标互转
+perception/template_matcher.py TemplateMatcher：take_template / locate / locate_all
+```
+
+流程：reset 后先把三臂收到 `PARK_POSE`（`x=-0.74, z=1.34`）让开视野，再从当前帧按真值位置裁下每类物品模板（`ncc` 归一化互相关），之后每帧对整幅图做匹配，取峰值反投影回世界坐标。
+
+输出是键值对，键为物品中心世界坐标，值为类别：
+
+```python
+{"cereal": (np.array([-0.195, -0.83, 0.921]), 0.986), "milk": (...), "can": (...)}
+```
+
+同一份数据两种形态都给了：`locate_all()` 返回上述字典；`locate_all(flat=True)` 返回可直接喂网络的特征向量（每类 3 维坐标 + 1 维可见性 + 1 维匹配分数）。验收脚本 `python scripts/check_perception.py` 会连跑静态 / 输送 60 步 / 输送 120 步三轮，打印每类物品的重投影误差。
+
+## 神经网络控制（行为克隆）
+
+```
+policies/nn_policy.py           MLP + BCPolicy（推理）+ 数据集读写
+scripts/collect_dataset.py      专家示教采集
+scripts/train_bc.py             监督训练
+scripts/run_nn_policy.py        三臂闭环推理
+```
+
+状态 21 维（每臂一份，全部相对量，换工位也不用改）：
+
+| 段 | 含义 |
+|---|---|
+| 0:3 | 末端位置 |
+| 3:7 | 末端四元数 |
+| 7:9 | 夹爪两指开合 |
+| 9:12 | 物品 − 末端 |
+| 12:15 | 盒子 − 末端 |
+| 15:18 | 阶段目标点 − 末端 |
+| 18 | 该物品是否已归位 |
+| 19 | 物品是否在视野内 |
+| 20 | 是否已夹住 |
+
+动作 7 维：末端 3 维位移 + 3 维姿态 + 1 维夹爪（−1 张开 / +1 闭合），与 `run.py tri` 用的 21 维动作逐臂切片对应。
+
+阶段目标点由规则给出（未夹住 → 物品上方 16 cm；已夹住 → 盒子上方 15 cm；已归位 → 盒子），网络只负责把末端送到目标点。夹住判据是「物品被抬离带面且离末端小于 16 cm」，比看夹爪开合更可靠。
+
+```bash
+python scripts/collect_dataset.py --episodes 16      # 专家跑 16 回合, 存 data/bc_dataset.npz
+python scripts/train_bc.py --epochs 200              # 存 data/bc_policy.pt
+python scripts/run_nn_policy.py --episodes 2         # 三臂闭环评测
+python scripts/run_nn_policy.py --perception         # 用模板匹配替代真值坐标
+```
+
+采集时每回合随机平移物品 ±0.2 m、给三臂关节加扰动，专家用 `run_task()` 走完抓放，`arm.trace` 逐步记录 `(状态, 动作)`；训练按回合切分训练集/验证集，夹爪维单独加权 4 倍（开合时刻决定成败）。
+
 ## 项目架构
 
 当前控制流程由场景、仿真、机械臂接口和策略组成。每个控制步中，策略读取观测并生成目标；机械臂接口转换指令；仿真执行动作并返回下一帧观测。

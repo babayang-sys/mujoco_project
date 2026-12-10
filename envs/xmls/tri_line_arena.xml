@@ -99,10 +99,7 @@
       <geom name="bin2_leg4" type="cylinder" size="0.012 0.382" pos="-0.08 -0.08 0.382" material="alu_frame" conaffinity="0" contype="0" group="1"/>
     </body>
 
-    <!-- ===== 相机: 三台工位相机 + 一台总览 ===== -->
-    <camera name="cam0" pos="-1.0200 -0.3500 1.4200" xyaxes="-0.4932 -0.8699 0.0000 0.3904 -0.2214 0.8936"/>
-    <camera name="cam1" pos="-1.0200 0.5500 1.4200" xyaxes="-0.4932 -0.8699 0.0000 0.3904 -0.2214 0.8936"/>
-    <camera name="cam2" pos="-1.0200 1.4500 1.4200" xyaxes="-0.4932 -0.8699 0.0000 0.3904 -0.2214 0.8936"/>
-    <camera name="top" pos="0 0 2.60" xyaxes="1 0 0 0 1 0"/>
+    <!-- ===== 相机: 只留一台俯视总览, 用于模板匹配识别三样物品 ===== -->
+    <camera name="top" pos="-0.10 0 2.90" xyaxes="1 0 0 0 1 0" fovy="64"/>
   </worldbody>
 </mujoco>

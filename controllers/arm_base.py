@@ -101,6 +101,8 @@ class ArmBase(ArmInterface):
     GRASP_OFFSET_Z = 0.0   # 抓取点相对物品中心的高度偏移
     LIFT_HEIGHT = 0.16     # 抓取后抬升高度
     DROP_HEIGHT = 0.06     # 放置时相对盒底的高度
+    GRASP_APPROACH_Z = 0.16  # 神经网络输入里"接近物品"的阶段目标高度
+    BIN_APPROACH_Z = 0.15    # 神经网络输入里"接近盒子"的阶段目标高度
 
     def __init__(self, env, index: int, camera: Optional[str] = None):
         self.env = env
@@ -108,6 +110,7 @@ class ArmBase(ArmInterface):
         self.camera = camera or f"cam{self.index}"
         self._obs = None
         self._gripper = 1.0   # +1 闭合 / -1 张开 (Panda 约定)
+        self.trace = None     # 设为 list 时, 每个控制步记录 (状态, 动作)
         self._refresh()
 
     # ------------------------------------------------------------ 接口属性
@@ -122,6 +125,46 @@ class ArmBase(ArmInterface):
     @property
     def bin_index(self) -> int:
         return self.BIN_INDEX
+
+    # ------------------------------------------------------------ 神经网络接口
+    def sync(self, obs) -> None:
+        """外部直接 env.step 之后同步最新观测, 保证 neural_observation 是最新状态。"""
+        self._obs = obs
+
+    def neural_observation(self, item_pos=None) -> np.ndarray:
+        """21 维状态向量, 供策略网络使用 (与部署时完全一致)。
+
+        [eef_pos(3), eef_quat(4), gripper_qpos(2),
+         物品相对末端(3), 盒子相对末端(3), 阶段目标点相对末端(3),
+         已归位(1), 物品在场(1), 已夹住(1)]
+
+        阶段目标点由"已归位 / 已夹住"两个状态位推断, 把高层任务分配
+        交给规则, 网络只负责把末端送到目标点, 闭环才稳定。
+        """
+        state = self.state()
+        item = (np.asarray(item_pos, dtype=float) if item_pos is not None
+                else np.asarray(self.env.item_position(self.item_name), dtype=float))
+        bin_pos = np.asarray(self.env.bin_position(self.bin_index), dtype=float)
+        holding = 1.0 if (float(item[2]) > 0.95
+                          and float(np.linalg.norm(item - state.eef_pos)) < 0.16) else 0.0
+        placed = 1.0 if self.env.placed[self.bin_index] else 0.0
+        if placed > 0.5:
+            goal = np.asarray(bin_pos, dtype=float)
+        elif holding > 0.5:
+            goal = np.asarray(bin_pos, dtype=float) + np.array([0.0, 0.0, self.BIN_APPROACH_Z])
+        else:
+            goal = np.asarray(item, dtype=float) + np.array([0.0, 0.0, self.GRASP_APPROACH_Z])
+        return np.concatenate([
+            state.eef_pos,
+            state.eef_quat,
+            state.gripper_qpos,
+            item - state.eef_pos,
+            bin_pos - state.eef_pos,
+            goal - state.eef_pos,
+            [placed],
+            [1.0 if self.env.item_visible(self.item_name) else 0.0],
+            [holding],
+        ]).astype(np.float32)
 
     # ------------------------------------------------------------ 动作封装
     def _refresh(self) -> dict:
@@ -164,9 +207,12 @@ class ArmBase(ArmInterface):
     def _step(self, target_xyz, gripper=None) -> dict:
         """推进一步仿真: 本臂去目标点, 其余臂保持不动。"""
         grip = self._gripper if gripper is None else gripper
+        action7 = self._action(target_xyz, grip)
+        if self.trace is not None:
+            self.trace.append((self.neural_observation(), np.asarray(action7, dtype=np.float32)))
         full = np.zeros(self.env.action_dim, dtype=float)
         start = 7 * self.index
-        full[start:start + 7] = self._action(target_xyz, grip)
+        full[start:start + 7] = action7
         obs, _, _, info = self.env.step(full)
         self._obs = obs
         return info

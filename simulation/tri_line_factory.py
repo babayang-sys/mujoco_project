@@ -1,4 +1,4 @@
-﻿# -*- coding: utf-8 -*-
+# -*- coding: utf-8 -*-
 """三臂并排分拣线环境 TriLinePickPlace。
 
 场景 (envs/xmls/tri_line_arena.xml):
@@ -43,13 +43,16 @@ BIN_TOL_Z = (0.765, 0.98)
 
 HIDE_POS = np.array([10.0, 10.0, 10.0])
 
+# 待机时机械臂末端停放点: 收到传送带外侧上方, 不遮挡俯视相机
+PARK_X, PARK_Z = -0.74, 1.34
+
 ITEM_SPECS = (
-    dict(name="cereal", kind="box", size=(0.045, 0.030, 0.060),
-         texture="Cereal", rgba=(0.78, 0.62, 0.35, 1.0), init_y=-1.10),
+    dict(name="cereal", kind="box", size=(0.030, 0.026, 0.060),
+         texture="Cereal", rgba=(0.78, 0.62, 0.35, 1.0), init_y=-1.02),
     dict(name="milk", kind="box", size=(0.030, 0.030, 0.045),
-         texture="PlasterWhite", rgba=(0.92, 0.92, 0.90, 1.0), init_y=-0.45),
+         texture="PlasterWhite", rgba=(0.92, 0.92, 0.90, 1.0), init_y=-0.38),
     dict(name="can", kind="cyl", size=(0.030, 0.040),
-         texture="Can", rgba=(0.72, 0.12, 0.10, 1.0), init_y=0.10),
+         texture="Can", rgba=(0.72, 0.12, 0.10, 1.0), init_y=0.30),
 )
 
 
@@ -342,4 +345,32 @@ class TriLinePickPlace(ManipulationEnv):
         for i, spec in enumerate(ITEM_SPECS):
             self._place_item(i, [BELT_CENTER_X, spec["init_y"], self._item_belt_line(i)])
             self._refs[i]["placed"] = False
+        self.park_arms()
         return self._get_observations(force_update=True)
+
+    # ------------------------------------------------------------ 初始姿态
+    def park_arms(self, steps: int = 26) -> None:
+        """把三条臂收到带子外侧上方, 避免俯视相机被夹爪挡住。
+
+        俯视相机是唯一的视觉传感器, 手臂默认姿态正好压在工位上,
+        所以 reset 之后先把末端拉到 (PARK_X, arm_y, PARK_Z) 再交还控制权。
+        """
+        obs = self._get_observations(force_update=True)
+        for _ in range(steps):
+            action = np.zeros(self.action_dim, dtype=float)
+            parked = True
+            for j in range(NUM_ARMS):
+                ctrl = self.robots[j].composite_controller.part_controllers["right"]
+                target = np.array([PARK_X, ARM_Y[j], PARK_Z])
+                delta = target - np.asarray(obs[f"robot{j}_eef_pos"], dtype=float)
+                if np.linalg.norm(delta) > 0.02:
+                    parked = False
+                if getattr(ctrl, "input_ref_frame", "base") == "base":
+                    delta = ctrl.origin_ori.T @ delta
+                lo = np.asarray(ctrl.output_min[:3], dtype=float)
+                hi = np.asarray(ctrl.output_max[:3], dtype=float)
+                action[7 * j:7 * j + 3] = np.clip(-1.0 + 2.0 * (delta - lo) / (hi - lo),
+                                                  -1.0, 1.0)
+            if parked:
+                break
+            obs, _, _, _ = self.step(action)
