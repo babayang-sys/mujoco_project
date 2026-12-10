@@ -78,7 +78,7 @@ class TriLineApp:
 
         root = tk.Tk()
         root.title("三臂分拣线 - 俯视相机 / 模板匹配 / 三臂")
-        root.geometry(f"{camera_size + 340}x{camera_size + 150}")
+        root.geometry(f"{camera_size + 620}x{camera_size + 250}")
         self.root = root
 
         body = tk.Frame(root)
