@@ -40,8 +40,9 @@ class GraspShield:
         holding = float(state[20]) > 0.5
 
         if holding:
-            # 真夹住了，交还给网络
+            # 真夹住了：运输途中不许松手，松了就掉在半路
             self.closed_steps = 0
+            act[6] = 1.0
             return act
 
         # state[11] = 物品 z − 末端 z，为负说明末端还在物品中心上方

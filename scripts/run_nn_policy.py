@@ -66,10 +66,22 @@ def run_episode(env, arms, policy, matcher=None, max_steps=300, verbose=True,
             if env.item_in_bin(arm.item_name):
                 continue
             state = arm.neural_observation(item_pos.get(arm.index))
-            act = shields[arm.index](state, policy.predict(state))
-            # 网络学的是满速动作，直接执行容易一步跨过目标点来回振荡；
-            # 缩放后再交给 OSC，等效于把控制步长减半，闭环更稳。
-            act[:3] *= action_scale
+            act = policy.predict(state)
+            if float(state[20]) > 0.5:
+                # 已经夹住: 投放段交给带限幅的闭环控制器直接飞盒子,
+                # 网络只负责"什么时候抓、怎么接近", 免得运输途中掉件
+                eef = arm.state().eef_pos
+                bin_pos = eef + np.asarray(state[12:15], dtype=float)
+                placed = float(state[18]) > 0.5
+                target = bin_pos if placed else bin_pos + np.array([0.0, 0.0, 0.16])
+                act = arm._action(target, 1.0)
+            else:
+                act = shields[arm.index](state, act)
+                # 大范围接近时用满速；贴近物品的最后几厘米降速，避免一步跨过
+                # 目标点来回振荡、把物品顶走。
+                dist = float(np.linalg.norm(state[9:12]))
+                scale = action_scale if dist > 0.08 else action_scale * 0.5
+                act[:3] *= scale
             full[7 * arm.index:7 * arm.index + 7] = act
         obs, _, _, _ = env.step(full)
         for arm in arms:
@@ -101,8 +113,8 @@ def main():
     parser.add_argument("--perception", action="store_true",
                         help="用 top 相机 + 模板匹配的位置, 而不是仿真真值")
     parser.add_argument("--camera-size", type=int, default=640)
-    parser.add_argument("--action-scale", type=float, default=0.45,
-                        help="动作缩放, 小于 1 让闭环更平滑")
+    parser.add_argument("--action-scale", type=float, default=1.0,
+                        help="远离目标时的动作缩放; 贴近物品时再减半")
     args = parser.parse_args()
 
     policy = BCPolicy.load(args.model)

@@ -47,7 +47,7 @@ HIDE_POS = np.array([10.0, 10.0, 10.0])
 PARK_X, PARK_Z = -0.74, 1.34
 
 ITEM_SPECS = (
-    dict(name="cereal", kind="box", size=(0.030, 0.026, 0.060),
+    dict(name="cereal", kind="box", size=(0.045, 0.030, 0.060),
          texture="Cereal", rgba=(0.78, 0.62, 0.35, 1.0), init_y=-1.02),
     dict(name="milk", kind="box", size=(0.030, 0.030, 0.045),
          texture="PlasterWhite", rgba=(0.92, 0.92, 0.90, 1.0), init_y=-0.38),
